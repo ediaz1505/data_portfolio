@@ -1,0 +1,14 @@
+# Raw data (too large for GitHub; download steps are in each README)
+**/data/raw/
+*.duckdb
+*.duckdb.wal
+
+# R
+.Rhistory
+.RData
+.Rproj.user/
+*_files/
+.quarto/
+
+# OS
+.DS_Store
