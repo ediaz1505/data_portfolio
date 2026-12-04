@@ -16,3 +16,6 @@
 # Python
 .venv/
 __pycache__/
+
+# Rendered Quarto reports (rebuild with quarto render; publish with quarto publish)
+04-r-citibike-forecasting/report.html

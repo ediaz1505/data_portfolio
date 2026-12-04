@@ -1,0 +1,98 @@
+---
+title: "Citi Bike Demand Forecasting"
+subtitle: "How many trips next month, and how much does weather move demand?"
+date: last-modified
+format:
+  html:
+    embed-resources: true
+    toc: true
+    theme: cosmo
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r setup}
+library(tidyverse)
+library(knitr)
+daily    <- read_csv("data/processed/daily.csv", show_col_types = FALSE)
+dq       <- read_csv("data/processed/data_quality.csv", show_col_types = FALSE)
+effects  <- read_csv("data/processed/weather_effects.csv", show_col_types = FALSE)
+growth   <- read_csv("data/processed/weather_adjusted_growth.csv", show_col_types = FALSE)
+acc      <- read_csv("data/processed/forecast_accuracy.csv", show_col_types = FALSE)
+nov      <- read_csv("data/processed/forecast_nov_2026.csv", show_col_types = FALSE)
+fmt  <- \(x) format(round(x), big.mark = ",")
+pct1 <- \(x) sprintf("%+.1f%%", x)
+```
+
+## Data
+
+Citi Bike's public trip files for New York City, **January 2024 to October 2026**:
+`r fmt(sum(dq$total_rows))` trip rows, of which `r fmt(sum(dq$total_rows) - sum(dq$kept))` were dropped
+(trips over 24 hours, under 1 minute, or with no end time), leaving **`r fmt(sum(daily$trips))` trips** over
+`r nrow(daily)` days. Weather is NOAA's daily record for Central Park (station USW00094728).
+
+```{r volume}
+daily |>
+  group_by(Year = year(date)) |>
+  summarise(Days = n(), Trips = fmt(sum(trips)), `Trips per day` = fmt(mean(trips)),
+            `Member share` = scales::percent(sum(member_trips) / sum(trips), 0.1),
+            `E-bike share` = scales::percent(sum(ebike_trips) / sum(trips), 0.1)) |>
+  kable(caption = "2026 covers January to October.")
+```
+
+## Seasonality
+
+![](images/monthly_trips_by_year.png)
+
+## How much weather moves demand
+
+A linear model of log(daily trips) on temperature, rain, snow, wind, weekday, holidays, month and
+year-season terms explains 87% of the day-to-day variation. Effects below are the % change in a
+day's trips, other things equal.
+
+![](images/weather_effects.png)
+
+```{r effects}
+effects |>
+  filter(!str_detect(term, "temperature_"), !is.na(p_value)) |>
+  transmute(Term = term, `Effect` = pct1(estimate_pct),
+            `95% CI` = sprintf("%.1f%% to %.1f%%", low_pct, high_pct)) |>
+  kable()
+```
+
+### Growth with weather taken out
+
+```{r growth}
+growth |>
+  transmute(Comparison = comparison, `Raw change` = pct1(raw), `Weather-adjusted` = pct1(weather_adjusted),
+            `95% CI` = sprintf("%.1f%% to %.1f%%", low, high)) |>
+  kable()
+```
+
+## Forecasting next month
+
+Five models were trained on January 2024 to July 2026 and asked, on July 31, to forecast
+August to October 2026 day by day.
+
+![](images/model_accuracy.png)
+
+![](images/holdout_forecast.png)
+
+```{r accuracy}
+acc |>
+  transmute(Model = model, `Daily MAPE` = sprintf("%.1f%%", daily_mape),
+            `Monthly total MAPE` = sprintf("%.1f%%", monthly_mape),
+            `Aug error` = pct1(aug_err), `Sep error` = pct1(sep_err), `Oct error` = pct1(oct_err)) |>
+  kable()
+```
+
+### November 2026
+
+```{r nov}
+nov |>
+  group_by(Model = model) |>
+  summarise(`Forecast trips` = fmt(sum(forecast))) |>
+  kable(caption = "Weather model: NOAA observed weather for Nov 1-22, typical temperature and dry days after that.")
+```
